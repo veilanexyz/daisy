@@ -15,8 +15,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIdentifier</key><string>org.daisyjournal.daisy</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>CFBundleDevelopmentRegion</key><string>ru</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSLocalNetworkUsageDescription</key><string>Обмен дневником между вашими устройствами по одноразовому коду.</string>

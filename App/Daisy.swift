@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 @main
 struct Daisy: App {
@@ -7,6 +10,9 @@ struct Daisy: App {
         #if os(macOS)
         Window("daisy", id: "main") {
             AppView(compact: false).environmentObject(journal)
+                .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in
+                    journal.flush()
+                }
                 .frame(minWidth: 880, minHeight: 620)
         }
         .defaultSize(width: 1050, height: 820)

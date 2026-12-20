@@ -5,6 +5,8 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.*;
 import java.util.Arrays;
+import java.util.zip.*;
+import java.util.UUID;
 import java.util.Base64;
 import java.net.*;
 import java.security.SecureRandom;
@@ -12,7 +14,13 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 final class Link {
     static final int LIMIT = 8*1024*1024;
-    static String exchange(Socket socket, String code, String diary) throws Exception {
+    interface Store {
+        String device();
+        long cursor(String peer) throws Exception;
+        String page(long after,String peer) throws Exception;
+        void apply(String text,String peer) throws Exception;
+    }
+    static void exchange(Socket socket, String code, Store diary) throws Exception {
         String[] parts = code.split("[:/]",-1);
         if(parts.length!=3 || !parts[2].matches("[a-zA-Z0-9_-]{22}")) throw new IOException();
         String[] fields = parts[0].split("\\.",-1);
@@ -26,32 +34,87 @@ final class Link {
         InetAddress ip = InetAddress.getByAddress(address);
         int port = Integer.parseInt(parts[1]);
         if(!ip.isSiteLocalAddress() || port<1024 || port>65535) throw new IOException();
-        return transfer(socket,ip,port,Base64.getUrlDecoder().decode(parts[2]),diary);
+        transfer(socket,ip,port,Base64.getUrlDecoder().decode(parts[2]),diary);
     }
-    static String transfer(Socket socket, InetAddress ip, int port, byte[] raw, String diary) throws Exception {
-        socket.connect(new InetSocketAddress(ip,port),10000);
-        socket.setSoTimeout(15000);
-        SecretKeySpec key = new SecretKeySpec(raw,"AES");
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        byte[] nonce = new byte[12];
-        new SecureRandom().nextBytes(nonce);
+    private final DataOutputStream out;
+    private final DataInputStream in;
+    private final SecretKeySpec key;
+    private final SecureRandom random=new SecureRandom();
+    private byte[] token=new byte[0];
+    private int sent,received;
+
+    private Link(Socket socket,byte[] raw) throws IOException {
+        key=new SecretKeySpec(raw,"AES");
+        out=new DataOutputStream(socket.getOutputStream());
+        in=new DataInputStream(socket.getInputStream());
+    }
+    static byte[] pack(byte[] raw) throws IOException {
+        if(raw.length>LIMIT)throw new IOException();
+        ByteArrayOutputStream packed=new ByteArrayOutputStream();
+        new DataOutputStream(packed).writeInt(raw.length);
+        try(DeflaterOutputStream z=new DeflaterOutputStream(packed)){z.write(raw);}
+        return packed.toByteArray();
+    }
+    private void write(String text) throws Exception {
+        byte[] packed=pack(text.getBytes(UTF_8));
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        byte[] nonce=new byte[12];
+        random.nextBytes(nonce);
         cipher.init(Cipher.ENCRYPT_MODE,key,new GCMParameterSpec(128,nonce));
-        cipher.updateAAD("daisy1/in".getBytes(UTF_8));
-        byte[] payload = cipher.doFinal(diary.getBytes(UTF_8));
-        if(payload.length+12>LIMIT) throw new IOException();
-        DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+        cipher.updateAAD(("daisy2/in/"+sent++).getBytes(UTF_8));
+        if(token.length==0)token=nonce;else cipher.updateAAD(token);
+        byte[] payload=cipher.doFinal(packed);
         out.writeInt(payload.length+12);
         out.write(nonce);
         out.write(payload);
         out.flush();
-        DataInputStream in = new DataInputStream(socket.getInputStream());
-        int n = in.readInt();
-        if(n<28||n>LIMIT) throw new IOException();
-        byte[] packet = new byte[n];
+    }
+    private String read() throws Exception {
+        int n=in.readInt();
+        if(n<28||n>LIMIT+65536)throw new IOException();
+        byte[] packet=new byte[n];
         in.readFully(packet);
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,Arrays.copyOf(packet,12)));
-        cipher.updateAAD("daisy1/out".getBytes(UTF_8));
-        cipher.updateAAD(nonce);
-        return new String(cipher.doFinal(packet,12,n-12),UTF_8);
+        cipher.updateAAD(("daisy2/out/"+received++).getBytes(UTF_8));
+        cipher.updateAAD(token);
+        return new String(unpack(cipher.doFinal(packet,12,n-12)),UTF_8);
+    }
+    static byte[] unpack(byte[] packed) throws IOException {
+        DataInputStream data=new DataInputStream(new ByteArrayInputStream(packed));
+        int size=data.readInt();
+        if(size<1||size>LIMIT)throw new IOException();
+        byte[] raw=new byte[size];
+        try(DataInputStream z=new DataInputStream(new InflaterInputStream(data))){
+            z.readFully(raw);
+            if(z.read()!=-1)throw new IOException();
+        }
+        return raw;
+    }
+
+    static void transfer(Socket socket, InetAddress ip, int port, byte[] raw, Store store) throws Exception {
+        socket.connect(new InetSocketAddress(ip,port),10000);
+        socket.setSoTimeout(30000);
+        Link link=new Link(socket,raw);
+        link.write(store.device());
+        String[] parts=link.read().split(":",-1);
+        String peer=parts[0];
+        if(parts.length!=2||!UUID.fromString(peer).toString().equalsIgnoreCase(peer)||peer.equals(store.device()))throw new IOException();
+        long after=Long.parseLong(parts[1]);
+        if(after<0)throw new IOException();
+        link.write(Long.toString(store.cursor(peer)));
+        while(true){
+            String page=store.page(after,peer);
+            link.write(page);
+            if(page.equals("end"))break;
+            after=Long.parseLong(page.substring(0,page.indexOf('\n')));
+        }
+        while(true){
+            String page=link.read();
+            if(page.equals("end"))break;
+            if(socket.isClosed())throw new IOException();
+            store.apply(page,peer);
+        }
+        link.write("ok");
     }
 }

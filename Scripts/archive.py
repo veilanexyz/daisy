@@ -5,7 +5,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 os.chdir(Path(__file__).resolve().parents[1])
 patterns = [
-    ".gitignore", "LICENSE", "README.md", "SECURITY.md", "Docs/*.png",
+    ".gitignore", "кпт.sln", "LICENSE", "README.md", "SECURITY.md", "Docs/*.png",
     "daisy.xcodeproj/project.pbxproj", "App/*.swift", "App/Assets.xcassets/**/Contents.json",
     "App/Assets.xcassets/AppIcon.appiconset/*.png", "Scripts/*.swift", "Scripts/*.sh", "Scripts/archive.py",
     "Tests/*.swift", "Tests/*.cjs", "Tests/Interop/*.cs", "Tests/Interop/*.csproj", "Tests/Interop/*.java",

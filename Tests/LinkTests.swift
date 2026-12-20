@@ -2,45 +2,67 @@ import Foundation
 import CryptoKit
 
 @main struct TestLink {
-    @MainActor static func main() async throws {
+    @MainActor static func run(_ host: Vault, _ peer: Vault) async throws {
+        var guest: Task<Void,Error>?
+        try await LocalLink.serve(ip:"127.0.0.1",vault:host) { code in
+            guest = Task { try await LocalLink.join(code,vault:peer,loopbackTest:true) }
+        }
+        try await guest!.value
+    }
+    static func pending(_ from: Vault, _ to: Vault) throws -> [String] {
+        try from.page(after:to.cursor(from.device),peer:to.device).records
+    }
+    static func main() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let peer = try Vault(legacy:dir.appendingPathComponent("guest.json"),testingKey:SymmetricKey(size:.bits256))
+        var item = Entry(Practice.all.first { $0.id == .diary }!)
+        item.answers["event"] = "Апрель"
+        try peer.save(item)
         if CommandLine.arguments.contains("--guest") {
-            var item = Entry(Practice.all[0])
-            item.answers["event"] = "Апрель"
-            let result = try await LocalLink.join(readLine()!,local:DiaryData(entries:[item]),loopbackTest:true)
-            precondition(result.deleted.contains(UUID(uuidString:"16C34DA6-F0EC-449C-86CF-18B670F816EF")!))
-            print("OK · Swift guest received a test diary")
+            try await LocalLink.join(readLine()!,vault:peer,loopbackTest:true)
+            let data = try peer.page(after:0,peer:"test")
+            precondition(data.records.contains("-16C34DA6-F0EC-449C-86CF-18B670F816EF"))
+            print("OK · Swift guest received deletion")
             return
         }
-        var old = Entry(Practice.all[0])
-        old.answers["event"] = "Example"
-        var newer = old
-        newer.updated.addTimeInterval(60)
-        newer.answers["event"] = "Изменено"
-        var separate = Entry(Practice.all[2])
-        separate.answers["task"] = "Другая запись"
-        let removed = Entry(Practice.all[1])
-        let source = DiaryData(entries:[old,removed])
-        let peer = DiaryData(entries:[newer,separate],deleted:[removed.id])
-        let expected = source.merged(with:peer)
-        precondition(expected == peer.merged(with:source) && expected.entries.count == 2)
-        precondition(expected.entries.first == newer && !expected.entries.contains(removed))
-        let legacy = try DiaryData.read(JSONEncoder().encode([old]),allowLegacy:true)
-        precondition(legacy.entries == [old])
-        let key = SymmetricKey(size:.bits128)
-        var packet = try LocalLink.encrypt(peer,key,LocalLink.inbound)
-        precondition((try? LocalLink.decrypt(packet,key,LocalLink.outbound)) == nil)
-        packet[14] ^= 1
-        precondition((try? LocalLink.decrypt(packet,key,LocalLink.inbound)) == nil)
         precondition(!LocalLink.isLAN("8.8.8.8") && !LocalLink.isLAN("127.0.0.1") && LocalLink.isLAN("192.168.1.40"))
-        var guest: Task<DiaryData,Error>?
-        try await LocalLink.serve(ip:"127.0.0.1") { code in
-            guest = Task { try await LocalLink.join(code,local:peer,loopbackTest:true) }
-        } acceptData: { incoming in
-            precondition(incoming == peer)
-            return source.merged(with:incoming)
+        let sample = String(repeating:"Апрель",count:8000)
+        let compressed = try Compression.pack(Data(sample.utf8))
+        precondition(compressed.count < 1000 && (try? Compression.unpack(compressed)) == Data(sample.utf8))
+        precondition((try? Compression.unpack(Data([255,255,255,255,0]))) == nil)
+        var corrupt=compressed
+        corrupt[6] ^= 1
+        precondition((try? Compression.unpack(corrupt)) == nil)
+        let file = dir.appendingPathComponent("host.json")
+        var rows = [Entry]()
+        for _ in 0..<100 {
+            var e = Entry(item.practice)
+            e.answers["event"] = sample
+            e.finished = true
+            rows.append(e)
         }
-        let received = try await guest!.value
-        precondition(received == expected)
-        print("OK · loopback, two-way merge, stale draft, tombstone, integrity, legacy import")
+        var stale = item
+        stale.updated.addTimeInterval(-120)
+        stale.answers["event"] = "Старая"
+        try JSONEncoder().encode(DiaryData(entries:rows+[stale])).write(to:file)
+        let host = try Vault(legacy:file,testingKey:SymmetricKey(size:.bits256))
+        let bytes = try Data(contentsOf:dir.appendingPathComponent("host.sqlite3")).count
+        precondition(bytes < 1000000)
+        print("Compressed DB: \(bytes) bytes for \(sample.utf8.count * 100) bytes of repetitive text")
+        try await run(host,peer)
+        precondition((try? host.count()) == 101 && (try? peer.count()) == 101)
+        let result = try host.draft(item.kind)
+        precondition(result?.answers == item.answers)
+        try await run(host,peer)
+        precondition((try? pending(host,peer)) == [] && (try? pending(peer,host)) == [])
+        item.answers["event"] = "Май"
+        try peer.save(item)
+        try host.save(rows[0],remove:true)
+        precondition((try? pending(host,peer).count) == 1 && (try? pending(peer,host).count) == 1)
+        try await run(host,peer)
+        let changed = try host.draft(item.kind)
+        precondition(changed?.answers == item.answers && (try? peer.count()) == 100)
+        print("OK · loopback, >9 MB, compressed pages, repeat with no entries, edit + deletion, stale draft")
     }
 }

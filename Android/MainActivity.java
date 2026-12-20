@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.*;
 import android.webkit.*;
 import java.io.*;
+import java.util.concurrent.*;
 import java.net.Socket;
 import org.json.JSONObject;
 
@@ -12,6 +13,9 @@ public final class MainActivity extends Activity {
     private static final String ORIGIN="https://appassets.androidplatform.net/";
     private WebView view;
     private Socket active;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private Vault vault;
+    private boolean destroyed;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -52,33 +56,54 @@ public final class MainActivity extends Activity {
         if(active!=null)try{active.close();}catch(IOException ignored){}
         active=null;
     }
+    private void reply(JSONObject result){
+        if(!destroyed&&ORIGIN.concat("index.html").equals(view.getUrl()))
+            view.evaluateJavascript("receiveLink(JSON.parse("+JSONObject.quote(result.toString())+"))",null);
+    }
     public final class Bridge {
         @JavascriptInterface public void send(String raw){
             runOnUiThread(()->{
-                if(!ORIGIN.concat("index.html").equals(view.getUrl())) return;
+                if(destroyed||!ORIGIN.concat("index.html").equals(view.getUrl()))return;
                 try {
                     JSONObject msg=new JSONObject(raw);
-                    stopLink();
-                    if(!"join".equals(msg.getString("action")))return;
-                    Socket socket=new Socket();
-                    active=socket;
-                    String ticket=msg.getString("ticket");
-                    view.postDelayed(()->{if(active==socket)try{socket.close();}catch(IOException ignored){}},35000);
-                    new Thread(()->{
-                        JSONObject result=new JSONObject();
+                    String action=msg.getString("action");
+                    if(!action.equals("db"))stopLink();
+                    if(action.equals("cancel"))return;
+                    Socket socket=action.equals("join")?new Socket():null;
+                    if(socket!=null)active=socket;
+                    JSONObject result=new JSONObject().put("ticket",msg.getString("ticket"));
+                    worker.execute(()->{
                         try(Socket connection=socket){
-                            result.put("ticket",ticket);
-                            result.put("diary",Link.exchange(connection,msg.getString("code"),msg.getString("diary")));
+                            if(vault==null)vault=new Vault(getApplicationContext());
+                            if(connection==null)result.put("value",vault.request(msg));
+                            else{
+                                Link.exchange(connection,msg.getString("code"),vault);
+                                result.put("ok",true);
+                            }
                         }catch(Exception e){try{result.put("error",true);}catch(Exception ignored){}}
                         runOnUiThread(()->{
-                            if(active!=socket)return;
-                            active=null;
-                            view.evaluateJavascript("receiveLink(JSON.parse("+JSONObject.quote(result.toString())+"))",null);
+                            if(socket!=null){
+                                if(active!=socket)return;
+                                active=null;
+                            }
+                            reply(result);
                         });
-                    }).start();
+                    });
                 }catch(Exception ignored){}
             });
         }
     }
-    @Override protected void onDestroy(){stopLink();view.removeJavascriptInterface("DaisyLink");view.destroy();super.onDestroy();}
+    @Override protected void onPause(){
+        view.evaluateJavascript("window.flushDraft && window.flushDraft()",null);
+        super.onPause();
+    }
+    @Override protected void onDestroy(){
+        destroyed=true;
+        stopLink();
+        worker.execute(()->{if(vault!=null)vault.close();});
+        worker.shutdown();
+        view.removeJavascriptInterface("DaisyLink");
+        view.destroy();
+        super.onDestroy();
+    }
 }

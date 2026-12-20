@@ -1,9 +1,18 @@
 import Foundation
 import Combine
+import CryptoKit
 
 struct Entry: Identifiable, Codable, Equatable {
     let id: UUID
     let kind: PracticeID
+    var revision: UUID?
+    var stamp: Int64 { Int64((updated.timeIntervalSinceReferenceDate * 1000).rounded()) }
+    var valid: Bool {
+        practice.steps.indices.contains(index) && abs(updated.timeIntervalSinceReferenceDate) < 1e11
+    }
+    func newer(than old: Self) -> Bool {
+        stamp != old.stamp ? stamp > old.stamp : (revision?.uuidString ?? "") > (old.revision?.uuidString ?? "")
+    }
     var index = 0
     var answers: [String: String] = [:]
     var updated = Date()
@@ -50,7 +59,7 @@ struct DiaryData: Codable, Equatable {
         }
         let ids = Set(value.entries.map(\.id))
         guard value.version == 1, ids.count == value.entries.count, ids.isDisjoint(with: value.deleted),
-              value.entries.allSatisfy({ $0.practice.steps.indices.contains($0.index) && $0.updated.timeIntervalSinceReferenceDate.isFinite })
+              value.entries.allSatisfy({ $0.valid })
         else { throw CocoaError(.fileReadCorruptFile) }
         value.sort()
         return value
@@ -60,114 +69,62 @@ struct DiaryData: Codable, Equatable {
         entries.sort { $0.updated == $1.updated ? $0.id.uuidString < $1.id.uuidString : $0.updated > $1.updated }
     }
 
-    func merged(with peer: Self) -> Self {
-        let removed = deleted.union(peer.deleted)
-        var latest: [UUID: Entry] = [:]
-        for item in entries + peer.entries where !removed.contains(item.id) {
-            if let current = latest[item.id], current.updated >= item.updated { continue }
-            latest[item.id] = item
-        }
-        var result = Self(entries: Array(latest.values), deleted: removed)
-        result.sort()
-        return result
-    }
 }
 
+// UI state contains at most one draft per practice. History is queried only on demand.
 final class Journal: ObservableObject {
-    @Published private(set) var snapshot = DiaryData()
-    var entries: [Entry] { snapshot.entries }
+    @Published private(set) var version = 0
     @Published var warning: String?
-    private let file: URL
-    private var blocked = false
-    private var lastFile: Data?
+    private(set) var vault: Vault?
+    private var drafts = [PracticeID: Entry]()
+    private var pending: Entry?
+    private var timer: DispatchWorkItem?
 
     init(file: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("daisy/journal.json")) {
-        self.file = file
+        .appendingPathComponent("daisy/journal.json"), testingKey: SymmetricKey? = nil) {
         do {
-            let data = try Data(contentsOf: file)
-            snapshot = try DiaryData.read(data, allowLegacy: true)
-            lastFile = data
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            // The first launch has no journal yet.
+            vault = try Vault(legacy:file,testingKey:testingKey)
+            try refresh()
         } catch {
-            blocked = true
-            warning = "Не удалось открыть дневник. Запись отключена, чтобы сохранить исходный файл. Проверь доступ к нему и перезапусти приложение."
+            vault = nil
+            warning = "Дневник не открыт. Проверь доступ к связке ключей и файлам. Не удаляй приложение или базу данных."
         }
     }
 
-    func draft(for practice: Practice) -> Entry? {
-        entries.first { !$0.finished && $0.kind == practice.id }
+    func refresh() throws {
+        guard let vault else { throw VaultError.unavailable }
+        for kind in PracticeID.allCases { drafts[kind] = try vault.draft(kind) }
+        version += 1
     }
-
-    @discardableResult
-    func save(_ entry: Entry) -> Bool {
-        var current = entry
-        current.updated = Date()
-        var items = entries.filter { $0.id != current.id }
-        if !current.empty { items.insert(current, at: 0) }
-        var removed = snapshot.deleted
-        if current.empty && entries.contains(where: { $0.id == current.id }) { removed.insert(current.id) }
-        if !current.empty { removed.remove(current.id) }
-        return write(DiaryData(entries: items, deleted: removed))
+    func draft(for practice: Practice) -> Entry? { drafts[practice.id] }
+    func schedule(_ entry: Entry) {
+        if let prior = pending, prior.id != entry.id, !flush() { return }
+        timer?.cancel()
+        guard !entry.empty else { pending = nil; return }
+        pending = entry
+        let work = DispatchWorkItem { [weak self] in self?.flush() }
+        timer = work
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.35,execute:work)
     }
-
-    @discardableResult
-    func remove(_ entry: Entry) -> Bool {
-        write(DiaryData(entries: entries.filter { $0.id != entry.id }, deleted: snapshot.deleted.union([entry.id])))
+    @discardableResult func flush() -> Bool {
+        guard let pending else { return true }
+        return save(pending)
     }
-
-    func accept(_ peer: DiaryData) throws -> DiaryData {
-        let result = snapshot.merged(with: peer)
-        guard write(result) else { throw CocoaError(.fileWriteUnknown) }
-        return result
-    }
-
-    private func write(_ items: DiaryData) -> Bool {
-        guard !blocked else {
-            warning = "Дневник недоступен. Изменения не сохранены."
-            return false
-        }
+    @discardableResult func save(_ entry: Entry, remove: Bool = false) -> Bool {
+        if let prior = pending, prior.id != entry.id && !flush() { return false }
+        timer?.cancel()
+        timer = nil
         do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            // Refuse to overwrite a file another instance changed while this one was running.
-            var existing: Data?
-            do { existing = try Data(contentsOf: file) }
-            catch let error as CocoaError where error.code == .fileReadNoSuchFile { existing = nil }
-            guard lastFile == existing else {
-                blocked = true
-                warning = "Дневник изменился в другом окне. Чтобы не потерять записи, закрой другие копии daisy и открой приложение заново."
-                return false
-            }
-            let data = try JSONEncoder().encode(items)
-            #if os(iOS)
-            try data.write(to: file, options: [.atomic, .completeFileProtection])
-            #else
-            try data.write(to: file, options: .atomic)
-            #endif
-            lastFile = data
-            snapshot = items
+            guard let vault else { throw VaultError.unavailable }
+            try vault.save(entry,remove:remove)
+            pending = nil
+            drafts[entry.kind] = try vault.draft(entry.kind)
+            version += 1
             return true
         } catch {
-            warning = "Не удалось сохранить изменения. Проверь свободное место и доступ к дневнику."
+            warning = "Не удалось сохранить запись. Проверь свободное место и доступ к дневнику. Если открыто несколько копий daisy, закрой лишние."
             return false
         }
     }
-}
-
-struct PracticeSection: Identifiable {
-    let practice: Practice
-    let entries: [Entry]
-    var id: PracticeID { practice.id }
-
-    static func sections(_ items: [Entry], search: String) -> [PracticeSection] {
-        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let grouped = Dictionary(grouping: items.filter { $0.matches(term) }, by: \.kind)
-        return Practice.all.compactMap { practice in
-            let rows = grouped[practice.id] ?? []
-            guard term.isEmpty || !rows.isEmpty else { return nil }
-            return PracticeSection(practice: practice, entries: rows)
-        }.sorted { ($0.entries.first?.updated ?? .distantPast) > ($1.entries.first?.updated ?? .distantPast) }
-    }
+    @discardableResult func remove(_ entry: Entry) -> Bool { save(entry,remove:true) }
 }

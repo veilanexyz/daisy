@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CryptoKit
 
 @main @MainActor
 struct Render {
@@ -10,7 +11,9 @@ struct Render {
         try png.write(to: URL(fileURLWithPath: path))
     }
     static func main() throws {
-        let journal = Journal(file: URL(fileURLWithPath: ".build/preview.json"))
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:temp) }
+        let journal = Journal(file:temp.appendingPathComponent("preview.json"),testingKey:SymmetricKey(size:.bits256))
         for compact in [true, false] {
             let view = AppView(compact: compact).environmentObject(journal)
                 .frame(width: compact ? 390 : 1050, height: compact ? 800 : 910)

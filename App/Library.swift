@@ -5,7 +5,14 @@ struct JournalList: View {
     @Binding var search: String
     var select: (Entry) -> Void
     var begin: (Practice) -> Void
-    @State private var expanded = Set<PracticeID>()
+    @State private var limits = [PracticeID:Int]()
+    @State private var groups = [PracticeSection]()
+    @State private var loading = true
+    struct Request: Equatable {
+        let version: Int
+        let search: String
+        let limits: [PracticeID:Int]
+    }
     var body: some View {
         VStack(spacing: 18) {
             HStack(spacing: 10) {
@@ -16,19 +23,35 @@ struct JournalList: View {
                         .buttonStyle(Press()).accessibilityLabel("Очистить поиск")
                 }
             }.font(.system(size: 16)).padding(13).background(Color.ink.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
-            let groups = PracticeSection.sections(journal.entries, search: search)
-            if groups.isEmpty {
+            if loading { ProgressView() } else if groups.isEmpty {
                 Text("Совпадений нет").font(.headline).padding(.top, 30)
                 Button("Сбросить поиск") { search = "" }.buttonStyle(Press()).foregroundStyle(Color.berry)
             }
             VStack(spacing: 0) {
                 ForEach(groups) { group in
                     let searching = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    JournalGroup(group: group, open: searching || expanded.contains(group.id),
-                                 searching: searching, toggle: {
-                        if !expanded.insert(group.id).inserted { expanded.remove(group.id) }
-                    }, select: select, begin: begin)
+                    JournalGroup(group:group, open:searching || limits[group.id] != nil,
+                                 searching:searching, toggle:{
+                        limits[group.id] = limits[group.id] == nil ? 25 : nil
+                    }, more:{ limits[group.id] = group.entries.count + 25 }, select:select, begin:begin)
                 }
+            }
+        }
+        .onChange(of:search) { _,_ in limits.removeAll() }
+        .task(id: Request(version:journal.version,search:search,limits:limits)) {
+            guard let vault = journal.vault else { loading = false; return }
+            loading = true
+            let q = search, pages = limits
+            do {
+                if !q.isEmpty { try await Task.sleep(for:.milliseconds(220)) }
+                let task = Task.detached { try vault.sections(search:q,limits:pages) }
+                let result = try await withTaskCancellationHandler(operation:{ try await task.value },onCancel:{ task.cancel() })
+                try Task.checkCancellation()
+                groups = result
+                loading = false
+            } catch is CancellationError {} catch {
+                loading = false
+                journal.warning = "Не удалось прочитать раздел дневника."
             }
         }
     }
@@ -39,6 +62,7 @@ struct JournalGroup: View {
     let open: Bool
     var searching = false
     var toggle: () -> Void
+    var more: () -> Void
     var select: (Entry) -> Void
     var begin: (Practice) -> Void
     var body: some View {
@@ -48,12 +72,12 @@ struct JournalGroup: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(group.practice.title)
                             .font(.system(size: 17, weight: .medium))
-                        if !open && group.entries.contains(where: { !$0.finished }) {
+                        if !open && group.hasDraft {
                             Text("Есть черновик").font(.subheadline).foregroundStyle(Color.berry)
                         }
                     }
                     Spacer(minLength: 3)
-                    Text("\(group.entries.count)").monospacedDigit().foregroundStyle(Color.secondaryInk)
+                    Text("\(group.count)").monospacedDigit().foregroundStyle(Color.secondaryInk)
                     if !searching {
                         Image(systemName: open ? "chevron.up" : "chevron.down")
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.berry)
@@ -77,10 +101,14 @@ struct JournalGroup: View {
                         }.padding(.vertical, 11)
                     }.buttonStyle(Press())
                 }
+                if group.count > group.entries.count {
+                    Button("Показать ещё",action:more).buttonStyle(Press())
+                        .foregroundStyle(Color.berry).frame(minHeight:44)
+                }
                 if !searching {
                     Button { begin(group.practice) } label: {
-                        Label(group.entries.contains { !$0.finished } ? "Продолжить черновик" : "Новая запись",
-                              systemImage: group.entries.contains { !$0.finished } ? "pencil" : "plus")
+                        Label(group.hasDraft ? "Продолжить черновик" : "Новая запись",
+                              systemImage: group.hasDraft ? "pencil" : "plus")
                             .font(.system(size: 15, weight: .medium)).foregroundStyle(Color.berry).frame(minHeight: 44)
                     }.buttonStyle(Press()).padding(.bottom, 5)
                 }
@@ -134,7 +162,7 @@ struct Help: View {
             } label: { Text("Ловушки мышления").font(.headline) }.padding(.vertical, 8)
             Divider()
             Text("Личные записи").font(.title2.bold()).padding(.top, 9)
-            Text("Записи хранятся в файле на этом устройстве. Синхронизация выключена по умолчанию. Во время обмена между устройствами передаётся зашифрованная копия дневника по локальной сети. Чтобы удалить запись на других устройствах, синхронизируй их после удаления. В приложении нет отдельного пароля. Файл может попасть в системную резервную копию. Чтобы удалить запись, открой её и нажми на корзину.")
+            Text("Тексты записей хранятся в зашифрованном виде в SQLite. Удаление приложения или потеря ключа может лишить доступа к ним. Синхронизация выключена по умолчанию. Во время обмена между устройствами передаётся зашифрованная порция изменений по локальной сети. Чтобы удалить запись на других устройствах, синхронизируй их после удаления. В приложении нет отдельного пароля. Файл может попасть в системную резервную копию. Чтобы удалить запись, открой её и нажми на корзину.")
             Text("О приложении").font(.title2.bold())
             Text("Независимый дневник для самонаблюдения по мотивам книги Дэвида Бернса «Терапия настроения». Упражнения адаптированы, примеры вымышлены. Приложение не ставит диагнозов и не заменяет помощь специалиста.")
         }.font(.body).lineSpacing(3)

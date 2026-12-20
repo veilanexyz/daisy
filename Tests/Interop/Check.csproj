@@ -3,7 +3,8 @@
     <TargetFramework>net9.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>INTEROP</DefineConstants>
     <Nullable>enable</Nullable>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../../Windows/Link.cs" Link="Link.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../Windows/Link.cs" Link="Link.cs" /><Compile Include="../../Windows/Vault.cs" Link="Vault.cs" /></ItemGroup>
 </Project>

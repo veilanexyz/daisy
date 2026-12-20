@@ -1,16 +1,37 @@
+using System.IO.Compression;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
+
+internal static class Compression
+{
+    internal const int Limit=8*1024*1024;
+    internal static byte[] Pack(byte[] raw){
+        if(raw.Length>Limit)throw new IOException();
+        using var bufferStream=new MemoryStream();
+        var size=new byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(size,raw.Length);
+        bufferStream.Write(size);
+        using(var compressor=new ZLibStream(bufferStream,CompressionLevel.Optimal,true))compressor.Write(raw);
+        return bufferStream.ToArray();
+    }
+    internal static byte[] Unpack(byte[] raw){
+        int size=BinaryPrimitives.ReadInt32BigEndian(raw);
+        if(size<1||size>Limit)throw new IOException();
+        using var reader=new ZLibStream(new MemoryStream(raw,4,raw.Length-4),CompressionMode.Decompress);
+        byte[] data=new byte[size];
+        reader.ReadExactly(data);
+        if(reader.ReadByte()!=-1)throw new IOException();
+        return data;
+    }
+}
 internal static class Link
 {
-    const int Limit = 8*1024*1024;
-    static readonly byte[] Incoming = "daisy1/in"u8.ToArray();
-    static byte[] Outgoing(byte[] request) => "daisy1/out"u8.ToArray().Concat(request.Take(12)).ToArray();
+    const int Limit=Compression.Limit;
     static bool Local(IPAddress ip)
     {
         if (ip.AddressFamily != AddressFamily.InterNetwork) return false;
@@ -19,8 +40,7 @@ internal static class Link
     }
     static byte[] Seal(string text,byte[] key,byte[] aad)
     {
-        byte[] raw=Encoding.UTF8.GetBytes(text);
-        if(raw.Length+28>Limit)throw new IOException();
+        byte[] raw=Compression.Pack(Encoding.UTF8.GetBytes(text));
         byte[] buffer=new byte[raw.Length+28];
         RandomNumberGenerator.Fill(buffer.AsSpan(0,12));
         using var aes=new AesGcm(key,16);
@@ -32,10 +52,7 @@ internal static class Link
         byte[] raw=new byte[buffer.Length-28];
         using var aes=new AesGcm(key,16);
         aes.Decrypt(buffer.AsSpan(0,12),buffer.AsSpan(12,raw.Length),buffer.AsSpan(12+raw.Length,16),raw,aad);
-        string text=Encoding.UTF8.GetString(raw);
-        using var doc=JsonDocument.Parse(text);
-        if(doc.RootElement.GetProperty("version").GetInt32()!=1)throw new IOException();
-        return text;
+        return new UTF8Encoding(false,true).GetString(Compression.Unpack(raw));
     }
     static async Task Send(NetworkStream stream,byte[] bytes,CancellationToken cancel)
     {
@@ -49,12 +66,63 @@ internal static class Link
         var prefix=new byte[4];
         await stream.ReadExactlyAsync(prefix,cancel);
         int size=BinaryPrimitives.ReadInt32BigEndian(prefix);
-        if(size<28||size>Limit)throw new IOException();
+        if(size<28||size>Limit+65536)throw new IOException();
         var bytes=new byte[size];
         await stream.ReadExactlyAsync(bytes,cancel);
         return bytes;
     }
-    internal static async Task<string> Host(string local,Action<string> announce,CancellationToken cancel,IPAddress? testIp=null)
+    static async Task Exchange(NetworkStream stream,byte[] key,Vault vault,bool host,CancellationTokenSource timeout)
+    {
+        int sent=0,received=0;
+        byte[] token=[];
+        byte[] Aad(bool outgoing,int n)=>Encoding.ASCII.GetBytes("daisy2/"+(outgoing?"out/":"in/")+n).Concat(token).ToArray();
+        async Task Write(string text){
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            byte[] frame=Seal(text,key,Aad(host,sent++));
+            if(token.Length==0)token=frame[..12];
+            await Send(stream,frame,timeout.Token).ConfigureAwait(false);
+        }
+        async Task<string> Next(){
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            byte[] frame=await Read(stream,timeout.Token).ConfigureAwait(false);
+            string text=Open(frame,key,Aad(!host,received++));
+            if(token.Length==0)token=frame[..12];
+            return text;
+        }
+        if(!host)await Write(vault.Device);
+        string[] fields=(await Next()).Split(':');
+        string peer=fields[0];
+        if(fields.Length!=(host?1:2)||Vault.Id(peer)!=peer||peer==vault.Device)throw new IOException();
+        await Write((host?vault.Device+":":"")+vault.Cursor(peer));
+        long after=long.Parse(host?await Next():fields[1]);
+        if(after<0)throw new IOException();
+        async Task Push(){
+            while(true){
+                var (seq,text)=vault.Page(after,peer);
+                await Write(text);
+                if(text=="end")return;
+                after=seq;
+            }
+        }
+        async Task Pull(){
+            while(true){
+                string text=await Next();
+                timeout.Token.ThrowIfCancellationRequested();
+                if(text=="end")return;
+                vault.Apply(text,peer);
+            }
+        }
+        if(host){
+            await Pull();
+            await Push();
+            if(await Next()!="ok")throw new IOException();
+        }else{
+            await Push();
+            await Pull();
+            await Write("ok");
+        }
+    }
+    internal static async Task Host(Vault local,Action<string> announce,CancellationToken cancel,IPAddress? testIp=null)
     {
         var ip=testIp??NetworkInterface.GetAllNetworkInterfaces()
             .Where(n=>n.OperationalStatus==OperationalStatus.Up)
@@ -70,13 +138,9 @@ internal static class Link
         using var peer=await listener.AcceptTcpClientAsync(timeout.Token);
         listener.Stop();
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        var stream=peer.GetStream();
-        var request=await Read(stream,timeout.Token);
-        var other=Open(request,key,Incoming);
-        await Send(stream,Seal(local,key,Outgoing(request)),timeout.Token);
-        return other;
+        await Exchange(peer.GetStream(),key,local,true,timeout);
     }
-    internal static async Task<string> Join(string local,string code,CancellationToken cancel,bool test=false)
+    internal static async Task Join(Vault local,string code,CancellationToken cancel,bool test=false)
     {
         string[] fields=code.Split(':','/');
         if(fields.Length!=3||fields[2].Length!=22)throw new IOException();
@@ -89,9 +153,6 @@ internal static class Link
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         using var peer=new TcpClient();
         await peer.ConnectAsync(ip,port,timeout.Token);
-        var stream=peer.GetStream();
-        var request=Seal(local,key,Incoming);
-        await Send(stream,request,timeout.Token);
-        return Open(await Read(stream,timeout.Token),key,Outgoing(request));
+        await Exchange(peer.GetStream(),key,local,false,timeout);
     }
 }

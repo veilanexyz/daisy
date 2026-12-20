@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Session: View {
     @EnvironmentObject var journal: Journal
+    @Environment(\.scenePhase) var phase
     @Environment(\.dismiss) var dismiss
     @State var entry: Entry
     @State private var showGuide = false
@@ -38,6 +39,8 @@ struct Session: View {
             footer.padding(.horizontal, 22).padding(.vertical, 14)
         }
         .background(Color.paper).foregroundStyle(Color.ink).tint(.berry)
+        .onChange(of:phase) { _,newPhase in if newPhase != .active { journal.flush() } }
+        .onDisappear { journal.flush() }
         .interactiveDismissDisabled(!entry.finished && !entry.empty)
         .confirmationDialog("Удалить запись без возможности восстановления?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Удалить", role: .destructive) { if journal.remove(entry) { dismiss() } }
@@ -186,7 +189,7 @@ struct Session: View {
     }
     func update(_ text: String) {
         entry.answers[step.id] = text
-        journal.save(entry)
+        journal.schedule(entry)
     }
     func close() {
         if entry.finished || journal.save(entry) { dismiss() }

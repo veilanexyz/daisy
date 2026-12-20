@@ -1,0 +1,247 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+        D0000000000000000000001C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sync.swift; sourceTree = "<group>"; };
+        D00000000000000000000030 = {isa = PBXBuildFile; fileRef = D0000000000000000000001C; };
+		D00000000000000000000014 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Art.swift;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000028 = {
+			isa = PBXBuildFile;
+			fileRef = D00000000000000000000014;
+		};
+		D00000000000000000000015 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Daisy.swift;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000029 = {
+			isa = PBXBuildFile;
+			fileRef = D00000000000000000000015;
+		};
+		D00000000000000000000016 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Home.swift;
+			sourceTree = "<group>";
+		};
+		D0000000000000000000002A = {
+			isa = PBXBuildFile;
+			fileRef = D00000000000000000000016;
+		};
+		D00000000000000000000017 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Journal.swift;
+			sourceTree = "<group>";
+		};
+		D0000000000000000000002B = {
+			isa = PBXBuildFile;
+			fileRef = D00000000000000000000017;
+		};
+		D00000000000000000000018 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Library.swift;
+			sourceTree = "<group>";
+		};
+		D0000000000000000000002C = {
+			isa = PBXBuildFile;
+			fileRef = D00000000000000000000018;
+		};
+		D00000000000000000000019 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Practices.swift;
+			sourceTree = "<group>";
+		};
+		D0000000000000000000002D = {
+			isa = PBXBuildFile;
+			fileRef = D00000000000000000000019;
+		};
+		D0000000000000000000001A = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Session.swift;
+			sourceTree = "<group>";
+		};
+		D0000000000000000000002E = {
+			isa = PBXBuildFile;
+			fileRef = D0000000000000000000001A;
+		};
+		D0000000000000000000001B = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.assetcatalog;
+			path = Assets.xcassets;
+			sourceTree = "<group>";
+		};
+		D0000000000000000000002F = {
+			isa = PBXBuildFile;
+			fileRef = D0000000000000000000001B;
+		};
+		D00000000000000000000001 = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1530; LastUpgradeCheck = 1530; };
+			buildConfigurationList = D00000000000000000000009;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ru;
+			hasScannedForEncodings = 0;
+			knownRegions = (ru, en, Base);
+			mainGroup = D00000000000000000000003;
+			productRefGroup = D00000000000000000000005;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (D00000000000000000000002);
+		};
+		D00000000000000000000002 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D0000000000000000000000A;
+			buildPhases = (D00000000000000000000007, D0000000000000000000000B, D00000000000000000000008);
+			buildRules = ();
+			dependencies = ();
+			name = daisy;
+			productName = daisy;
+			productReference = D00000000000000000000006;
+			productType = "com.apple.product-type.application";
+		};
+		D00000000000000000000003 = {
+			isa = PBXGroup;
+			children = (D00000000000000000000004, D00000000000000000000005);
+			sourceTree = "<group>";
+		};
+		D00000000000000000000004 = {
+			isa = PBXGroup;
+			children = (D0000000000000000000001C, D00000000000000000000014, D00000000000000000000015, D00000000000000000000016, D00000000000000000000017, D00000000000000000000018, D00000000000000000000019, D0000000000000000000001A, D0000000000000000000001B);
+			path = App;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000005 = {
+			isa = PBXGroup;
+			children = (D00000000000000000000006);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000006 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = daisy.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		D00000000000000000000007 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (D00000000000000000000030, D00000000000000000000028, D00000000000000000000029, D0000000000000000000002A, D0000000000000000000002B, D0000000000000000000002C, D0000000000000000000002D, D0000000000000000000002E);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000008 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (D0000000000000000000002F);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0000000000000000000000B = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000009 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (D0000000000000000000000C, D0000000000000000000000D);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D0000000000000000000000A = {
+			isa = XCConfigurationList;
+			buildConfigurations = (D0000000000000000000000E, D0000000000000000000000F);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D0000000000000000000000C = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+			};
+			name = Debug;
+		};
+		D0000000000000000000000E = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = daisy;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Обмен дневником между вашими устройствами по одноразовому коду.";
+                MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.daisyjournal.daisy;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+			};
+			name = Debug;
+		};
+		D0000000000000000000000D = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_TESTABILITY = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		D0000000000000000000000F = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = daisy;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Обмен дневником между вашими устройствами по одноразовому коду.";
+                MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.daisyjournal.daisy;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+			};
+			name = Release;
+		};
+	};
+	rootObject = D00000000000000000000001;
+}

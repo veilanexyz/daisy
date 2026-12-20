@@ -1,0 +1,66 @@
+# Private data, local configuration and source books
+journal*.json
+journal*.json.*
+vault/
+*.epub
+.env
+.env.*
+!.env.example
+!.env.sample
+Secrets.xcconfig
+*.local.xcconfig
+local.properties
+key.properties
+keystore.properties
+
+# Signing keys, certificates and provisioning profiles
+*.key
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.mobileprovision
+*.provisionprofile
+*.p8
+
+# macOS, Xcode and Apple builds
+.DS_Store
+._*
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcarchive/
+*.xcresult/
+*.dSYM/
+*.app/
+*.ipa
+*.dmg
+
+# Android Studio and Android builds
+.idea/
+.gradle/
+Android/**/build/
+*.iml
+*.apk
+*.apk.idsig
+*.aab
+
+# Visual Studio and .NET builds
+.vs/
+*.suo
+*.csproj.user
+*.pubxml.user
+Windows/bin/
+Windows/obj/
+Tests/Interop/bin/
+Tests/Interop/obj/
+*.exe
+*.msix
+
+# Local dependencies, diagnostics and packaged releases
+node_modules/
+__pycache__/
+*.log
+*.zip
